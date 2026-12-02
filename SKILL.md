@@ -1,5 +1,5 @@
 ---
-name: secure-vibe-coded
+name: vibegate
 description: "Use before commit/push to block secrets and risky code."
 version: 1.0.0
 author: the author

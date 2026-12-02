@@ -18,7 +18,7 @@ echo "installed hooks into $hooks (vibegate, pre-commit, pre-push)"
 # Optional: drop the skill where an agent reads it.
 for d in "$HOME/.hermes/skills/software-development" "$HOME/.claude/skills"; do
   [ -d "$d" ] || continue
-  mkdir -p "$d/secure-vibe-coded"
-  cp "$here/SKILL.md" "$d/secure-vibe-coded/SKILL.md"
-  echo "installed skill into $d/secure-vibe-coded"
+  mkdir -p "$d/vibegate"
+  cp "$here/SKILL.md" "$d/vibegate/SKILL.md"
+  echo "installed skill into $d/vibegate"
 done

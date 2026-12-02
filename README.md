@@ -30,8 +30,8 @@ repos:
   - repo: https://github.com/<owner>/vibegate
     rev: v1.0.0
     hooks:
-      - id: secure-vibe-coded
-      - id: secure-vibe-coded-history
+      - id: vibegate
+      - id: vibegate-history
         stages: [pre-push]
 ```
 
