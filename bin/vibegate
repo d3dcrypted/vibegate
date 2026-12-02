@@ -21,25 +21,42 @@ if [ -t 1 ] && [ "${NO_COLOR:-0}" != "1" ]; then
   R=$(printf '\033[31m'); Y=$(printf '\033[33m'); G=$(printf '\033[32m'); D=$(printf '\033[2m'); N=$(printf '\033[0m')
 else R=; Y=; G=; D=; N=; fi
 
-BLOCK=0; WARN=0; HITS=0
+LIST_TMP=$(mktemp) || exit 2
 SCAN_TMP=$(mktemp) || exit 2
 RES_TMP=$(mktemp) || exit 2
-trap 'rm -f "$SCAN_TMP" "$RES_TMP"' EXIT INT TERM
+STAGE_DIR=$(mktemp -d) || exit 2
+trap 'rm -rf "$LIST_TMP" "$SCAN_TMP" "$RES_TMP" "$STAGE_DIR"' EXIT INT TERM
+gitq() { git -c core.quotePath=false "$@"; }  # unquoted non-ASCII paths
 
 # ---- collect file list -------------------------------------------------------
+# ponytail: newline-in-filename unsupported (line-based lists)
 case "$MODE" in
-  --staged)  git diff --cached --name-only --diff-filter=ACM ;;
-  --all)     git ls-files -co --exclude-standard ;;
-  --history) git ls-files ;;
-esac | sort -u > "$SCAN_TMP"
+  --staged)  gitq diff --cached --name-only --diff-filter=ACMR ;;
+  --all)     gitq ls-files -co --exclude-standard ;;
+  --history) gitq ls-files ;;
+esac | sort -u > "$LIST_TMP"
 
-is_binary() { grep -Iq . "$1" 2>/dev/null; }  # grep -I treats binary as no match
+# --staged scans the index snapshot (what gets committed), not the working tree
+ROOT=""
+if [ "$MODE" = "--staged" ]; then
+  ROOT="$STAGE_DIR/"
+  tr '\n' '\0' < "$LIST_TMP" | xargs -0 git checkout-index --prefix="$ROOT" -- 2>/dev/null
+fi
 
-ignored() { # grep -qv: file matches .vibegateignore patterns -> skip
-  [ -f .vibegateignore ] || return 1
-  grep -vE '^\s*(#|$)' .vibegateignore | while read -r pat; do
-    case "$1" in $pat) echo x;; esac
-  done | grep -q x
+IGN=$( [ -f .vibegateignore ] && grep -vE '^[[:space:]]*(#|$)' .vibegateignore )
+ignored() { # shell glob match against .vibegateignore ('*' crosses '/')
+  [ -n "$IGN" ] || return 1
+  while IFS= read -r pat; do case "$1" in $pat) return 0;; esac; done <<EOF
+$IGN
+EOF
+  return 1
+}
+
+redact() { # sev rule rx text: mask secret matches, never echo them into CI logs
+  case "$1:$2" in
+    block:*|*:generic-secret|*:jwt-literal) printf '%s' "$4" | sed -E "s#$3#[REDACTED]#g" ;;
+    *) printf '%s' "$4" ;;
+  esac
 }
 
 emit() { # severity rule file line text hint
@@ -61,7 +78,7 @@ block|slack-token|xox[baprs]-[A-Za-z0-9-]{10,}|Slack token committed. Revoke.
 block|google-key|AIza[0-9A-Za-z_-]{35}|Google API key committed. Restrict + rotate.
 block|private-key|-----BEGIN [A-Z ]*PRIVATE KEY-----|Private key in repo. Regenerate the keypair.
 warn|jwt-literal|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|Hardcoded JWT. Should be issued at runtime, not committed.
-warn|generic-secret|(password|passwd|secret|api[_-]?key|access[_-]?key|token)[[:space:]]*[:=][[:space:]]*["'][^"'"'"']{8,}["']|Hardcoded credential. Read from env/secret store.
+warn|generic-secret|(password|passwd|secret|api[_-]?key|access[_-]?key|token|PASSWORD|PASSWD|SECRET|API[_-]?KEY|ACCESS[_-]?KEY|TOKEN)[[:space:]]*[:=][[:space:]]*["'][^"']{8,}["']|Hardcoded credential. Read from env/secret store.
 warn|eval|\beval[[:space:]]*\(|eval() on data = code execution. Parse instead; never eval input.
 warn|exec|\bexec[[:space:]]*\(|exec() on data. Avoid; use a safe dispatcher.
 warn|os-system|os\.system[[:space:]]*\(|Shell out unsafe. Use subprocess.run([...]) without shell.
@@ -82,20 +99,29 @@ RULES_END
 )
 
 printf '%s== Vibegate (%s) ==%s\n' "$G" "$MODE" "$N"
+# filter once: existing, not ignored, not lock/minified, text only
+while IFS= read -r f; do
+  [ -f "$ROOT$f" ] || continue
+  case "$f" in *.lock|*package-lock.json|*yarn.lock|*pnpm-lock.yaml|*.min.js|*.map) continue;; esac
+  ignored "$f" && continue
+  printf '%s\n' "$f"
+done < "$LIST_TMP" > "$SCAN_TMP"
+
+# one grep over all files with every rule OR-ed: keep only text files that hit
+ALL_RX=$(printf '%s\n' "$RULES" | sed -E 's/^[^|]*\|[^|]*\|//; s/\|[^|]*$//; s/.*/(&)/' | paste -sd'|' -)
+( cd "${ROOT:-.}" && tr '\n' '\0' < "$SCAN_TMP" | xargs -0 grep -lIE -e "$ALL_RX" -- 2>/dev/null ) > "$LIST_TMP"
+mv "$LIST_TMP" "$SCAN_TMP"
+
+HIST_RX=""
 while IFS= read -r line; do
   [ -n "$line" ] || continue
-  sev=$(printf '%s' "$line" | cut -d'|' -f1)
-  rule=$(printf '%s' "$line" | cut -d'|' -f2)
-  rx=$(printf '%s' "$line" | cut -d'|' -f3)
-  hint=$(printf '%s' "$line" | cut -d'|' -f4)
+  # regex may contain '|' (alternation), hint must not: split first 2 and last field
+  sev=${line%%|*}; rest=${line#*|}; rule=${rest%%|*}; rest=${rest#*|}
+  hint=${rest##*|}; rx=${rest%|*}
+  [ "$sev" = block ] && HIST_RX="${HIST_RX:+$HIST_RX|}($rx)"
   while IFS= read -r f; do
-    [ -f "$f" ] || continue
-    ignored "$f" && continue
-    is_binary "$f" || continue
-    case "$f" in *.lock|*package-lock.json|*yarn.lock|*pnpm-lock.yaml|*.min.js|*.map) continue;; esac
-    grep -nIE "$rx" "$f" 2>/dev/null | while IFS= read -r m; do
-      ln=${m%%:*}; txt=${m#*:}
-      emit "$sev" "$rule" "$f" "$ln" "$txt" "$hint"
+    grep -nE -e "$rx" "$ROOT$f" 2>/dev/null | while IFS= read -r m; do
+      emit "$sev" "$rule" "$f" "${m%%:*}" "$(redact "$sev" "$rule" "$rx" "${m#*:}")" "$hint"
     done
   done < "$SCAN_TMP"
 done <<EOF
@@ -103,7 +129,7 @@ $RULES
 EOF
 
 # ---- repo hygiene rules ------------------------------------------------------
-tracked() { case "$MODE" in --staged) git diff --cached --name-only;; *) git ls-files;; esac; }
+tracked() { case "$MODE" in --staged) gitq diff --cached --name-only --diff-filter=ACMR;; *) gitq ls-files;; esac; }
 
 while IFS= read -r f; do
   [ -n "$f" ] || continue
@@ -120,8 +146,8 @@ while IFS= read -r f; do
     *.log) emit warn log-file "$f" "-" "Log file tracked." "Gitignore logs." ;;
   esac
   # size
-  if [ -f "$f" ]; then
-    sz=$(wc -c < "$f" 2>/dev/null || echo 0)
+  if [ -f "$ROOT$f" ]; then
+    sz=$(wc -c < "$ROOT$f" 2>/dev/null || echo 0)
     [ "$sz" -gt 5242880 ] && emit warn large-file "$f" "-" "File >5MB ($((sz/1024/1024))MB)." "Use Git LFS or keep it out of git."
   fi
 done <<EOF
@@ -151,12 +177,12 @@ if [ "$MODE" = "--history" ]; then
     done < .vibegateignore
   fi
   # shellcheck disable=SC2086
-  if git log --all --oneline -- .env $EXCL 2>/dev/null | grep -q .; then
+  if git log --all --oneline -- ':(glob)**/.env' $EXCL 2>/dev/null | grep -q .; then
     emit block history-env ".env" "-" ".env exists in git history." "Revoke its secrets; deleting the commit does NOT remove the blob."
   fi
   # shellcheck disable=SC2086
-  git log -p --all -- . $EXCL 2>/dev/null | grep -nIE 'AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}|gh[pousr]_[A-Za-z0-9]{36}|-----BEGIN [A-Z ]*PRIVATE KEY-----' 2>/dev/null | head -20 | while IFS= read -r m; do
-    emit block history-secret "git-history" "${m%%:*}" "${m#*:}" "Secret found in history. Revoke + rotate; rewriting history is not enough alone."
+  git log -p --all -- . $EXCL 2>/dev/null | grep -nIE -e "$HIST_RX" 2>/dev/null | head -20 | while IFS= read -r m; do
+    emit block history-secret "git-log-p" "${m%%:*}" "$(redact block x "$HIST_RX" "${m#*:}")" "Secret found in history. Revoke + rotate; rewriting history is not enough alone."
   done
 fi
 

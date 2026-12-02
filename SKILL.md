@@ -1,7 +1,7 @@
 ---
 name: vibegate
 description: "Use before commit/push to block secrets and risky code."
-version: 1.0.0
+version: 1.0.1
 author: the author
 license: MIT
 platforms: [linux, macos, windows]
@@ -40,12 +40,13 @@ vibegate --strict     # warnings fail too
 
 ## What blocks a commit
 
-Secrets: AWS/OpenAI/GitHub/Slack/Google tokens, private keys, hardcoded
-credentials, JWTs. Repo hygiene: tracked `.env`, key/data/log files, `.gitignore`
-gaps.
+Secrets: AWS/OpenAI/GitHub/Slack/Google tokens, private keys (redacted in
+output). Repo hygiene: tracked `.env`, key files. History: `.env` or a secret in
+any past commit.
 
 ## What warns
 
+Hardcoded credentials, JWT literals, data/log/large files, `.gitignore` gaps.
 Code sinks: `eval`, `exec`, `os.system`, `shell=True`, `innerHTML`,
 `dangerouslySetInnerHTML`, `v-html`, `document.write`, `verify=False`,
 `rejectUnauthorized:false`, `curl -k`, weak hashes (md5/sha1), debug on, CORS
@@ -63,7 +64,10 @@ wildcard, SQL string concatenation, plain-http targets.
 
 ## Pitfalls
 
-- `--staged` only sees staged content: `git add` first, or run `--all`.
+- `--staged` scans the index snapshot (what gets committed), not the working
+  tree: `git add` first, or run `--all`.
+- `--history` blocks every push while an old secret stays in history, even
+  after rotation; exclude its path in `.vibegateignore` once revoked.
 - The generic-credential rule is intentionally broad and can warn on
   placeholders — `.vibegateignore` or `--strict` off for noisy files.
 - Hooks are client-side and can be skipped with `--no-verify`; CI running

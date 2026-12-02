@@ -1,7 +1,5 @@
 #!/bin/sh
-# Vibegate pre-push hook. Thorough: whole tree + git history.
+# Vibegate pre-push hook. Thorough: tracked tree + git history.
+# (--all would also gate untracked files, which a push never sends.)
 # Installed next to a copy of the scanner as .git/hooks/vibegate by install.sh.
-d=$(dirname "$0")
-"$d/vibegate" --all || exit 1
-"$d/vibegate" --history || exit 1
-exit 0
+exec "$(dirname "$0")/vibegate" --history

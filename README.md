@@ -18,7 +18,8 @@ cd your-project
 /path/to/vibegate/install.sh
 ```
 
-That copies `vibegate`, `pre-commit` and `pre-push` into `.git/hooks/`. If a skills
+That copies `vibegate`, `pre-commit` and `pre-push` into `.git/hooks/` (it refuses
+to overwrite existing non-Vibegate hooks). If a skills
 directory exists (`~/.hermes/skills` or `~/.claude/skills`), `SKILL.md` is
 installed there too.
 
@@ -28,7 +29,7 @@ installed there too.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/<owner>/vibegate
-    rev: v1.0.0
+    rev: v1.0.1
     hooks:
       - id: vibegate
       - id: vibegate-history
@@ -39,8 +40,8 @@ repos:
 
 ```sh
 vibegate --staged     # staged files only (pre-commit)
-vibegate --all        # whole working tree (pre-push)
-vibegate --history    # whole tree + git history secret scan (pre-push)
+vibegate --all        # whole working tree incl. untracked (CI / manual)
+vibegate --history    # tracked tree + git history secret scan (pre-push)
 vibegate --strict     # treat warnings as failures
 ```
 
@@ -49,7 +50,8 @@ Exit `0` clean, `1` on a block-level finding, `2` on usage/git error.
 ## What it checks
 
 Secrets (block): AWS keys, OpenAI/anthropic-style keys, GitHub/Slack/Google
-tokens, private key blocks, JWTs, hardcoded credentials.
+tokens, private key blocks. Matched secrets are redacted in the output.
+Credentials (warn): JWT literals, hardcoded password/secret/token assignments.
 Code sinks (warn): `eval`, `exec`, `os.system`, `shell=True`, `innerHTML`,
 `dangerouslySetInnerHTML`, `v-html`, `document.write`, `verify=False`,
 `rejectUnauthorized:false`, `curl -k`, weak hashes, debug on, CORS wildcard,
@@ -58,7 +60,8 @@ Hygiene: tracked `.env`/key/data/log files, files over 5 MB, missing
 `.gitignore` entries.
 History: `.env` ever committed, secrets present in past commits.
 
-Add exclusions in `.vibegateignore` (gitignore-style patterns, one per line).
+Add exclusions in `.vibegateignore`: shell glob patterns, one per line, matched
+against the repo-relative path (`*` also crosses `/`, so `*.md` hits every dir).
 
 ## Why the history scan matters
 

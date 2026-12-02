@@ -8,6 +8,12 @@ target=${1:-.}
 cd "$target"
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "install.sh: $target is not a git repo" >&2; exit 1; }
 hooks=$(git rev-parse --git-path hooks)
+mkdir -p "$hooks"
+for h in pre-commit pre-push; do  # never clobber someone else's hook
+  if [ -f "$hooks/$h" ] && ! grep -q Vibegate "$hooks/$h"; then
+    echo "install.sh: $hooks/$h exists and is not Vibegate; move it aside first" >&2; exit 1
+  fi
+done
 
 cp "$here/bin/vibegate" "$hooks/vibegate"
 cp "$here/hooks/pre-commit" "$hooks/pre-commit"

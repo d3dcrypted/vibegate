@@ -1,3 +1,4 @@
+import hashlib
 import os
 import subprocess
 
@@ -23,3 +24,11 @@ def find(user_id):
 
 def render(el, user_input):
     el.innerHTML = user_input
+
+
+def digest(data):
+    return hashlib.md5(data).hexdigest()
+
+
+CORS = dict(allow_origins=["*"])
+API = "http://localhost:8000"
