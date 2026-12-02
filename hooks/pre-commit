@@ -1,0 +1,4 @@
+#!/bin/sh
+# Vibegate pre-commit hook. Fast: staged files only.
+# Installed next to a copy of the scanner as .git/hooks/vibegate by install.sh.
+exec "$(dirname "$0")/vibegate" --staged

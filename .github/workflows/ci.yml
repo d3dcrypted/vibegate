@@ -1,0 +1,11 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run scanner self-test
+        run: sh test/run.sh
+      - name: Scan this repo
+        run: sh bin/vibegate --all

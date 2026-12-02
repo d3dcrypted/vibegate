@@ -1,0 +1,5 @@
+# --- vibegate self-scan exclusions ---
+test/fixtures/**
+bin/vibegate
+*.md
+LICENSE

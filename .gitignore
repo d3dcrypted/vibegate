@@ -1,0 +1,22 @@
+# dependencies
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+vendor/
+
+# secrets & env
+.env
+.env.*
+!.env.example
+!test/fixtures/bad/.env
+
+# editor / os
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# test scratch
+test/fixtures/**/.git/

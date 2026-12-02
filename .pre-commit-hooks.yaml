@@ -1,0 +1,23 @@
+# Vibegate as a pre-commit (https://pre-commit.com) hook.
+# In a target repo's .pre-commit-config.yaml:
+#
+#   repos:
+#     - repo: https://github.com/<owner>/vibegate
+#       rev: v1.0.0
+#       hooks:
+#         - id: secure-vibe-coded
+#         - id: secure-vibe-coded-history
+#           stages: [pre-push]
+- id: secure-vibe-coded
+  name: Vibegate (staged files)
+  description: Block secrets and risky patterns in staged files
+  entry: bin/vibegate --staged
+  language: script
+  pass_filenames: false
+- id: secure-vibe-coded-history
+  name: Vibegate (full tree + history)
+  description: Full-tree and git-history secret scan before push
+  entry: bin/vibegate --history
+  language: script
+  pass_filenames: false
+  stages: [pre-push]
