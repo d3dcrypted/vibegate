@@ -11,6 +11,7 @@ vendor/
 .env.*
 !.env.example
 !test/fixtures/bad/.env
+credentials.json
 
 # editor / os
 .DS_Store
